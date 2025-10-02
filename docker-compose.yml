@@ -1,0 +1,73 @@
+
+services:
+
+  redis:
+    image: redis:alpine
+    container_name: redis
+    restart: 'unless-stopped'
+    ports:
+       - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+    - monitoring
+    command: redis-server --appendonly yes 
+
+  traefik:
+     image: traefik:v2.10
+     container_name: traefik
+     restart: 'unless-stopped'
+     ports:
+      - "80:80"
+      - "443:443"
+      - "8081:8080"
+     volumes: 
+     - /var/run/docker.sock:/var/run/docker.sock:ro
+     networks:
+     - monitoring
+     command:
+     - "--api.dashboard=true"
+     - "--providers.docker=true"
+     - "--providers.docker.exposedbydefault=false"
+     - "--entrypoints.web.address=:80"
+     - "--entrypoints.websecure.address=:443"
+     - "--log.level=DEBUG"
+
+  fastapi:
+    build:
+       context: .
+       dockerfile: Dockerfile
+    container_name: anomaly_detector
+    networks:
+       - monitoring
+    depends_on:
+         - traefik
+    labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.fastapi.rule=Host(\"api.localhost\")"
+        - "traefik.http.routers.fastapi.entrypoints=web"
+        - "traefik.http.services.fastapi.loadbalancer.server.port=8000"
+
+  dozzle:
+    image: amir20/dozzle:latest
+    container_name: dozzle
+    restart: 'unless-stopped'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - monitoring
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dozzle.rule=Host(\"dozzle.localhost\")"
+      - "traefik.http.routers.dozzle.entrypoints=web"
+      - "traefik.http.services.dozzle.loadbalancer.server.port=8080"
+    environment:
+      DOZZLE_ENABLE_ACTIONS: "true"
+
+networks:
+  monitoring:
+     driver: bridge  
+volumes:
+  redis_data:
+
+  
